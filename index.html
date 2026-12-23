@@ -240,7 +240,7 @@ async function load() {
 }
 
 // 1か所あたりの目安: 来月分も読む22日以降は長い
-const minutes = () => Math.ceil((40 + chosen().length * (+today().slice(8) >= 22 ? 40 : 20)) / 60);
+const minutes = () => Math.ceil((40 + chosen().length * (+today().slice(8) >= 22 ? 22 : 12)) / 60);
 function runLabel() {
   if ($("run").disabled) return;
   const label = target === "@all" ? "全部を確認" : target === "@usual" ? `${usual().length}か所を確認` : "今すぐ確認";
