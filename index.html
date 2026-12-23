@@ -19,6 +19,10 @@ h1 { margin:0; font-size:23px; line-height:1.35; }
 #when { margin:4px 0 0; font-size:14px; color:var(--dim); }
 #msg { margin:12px 0 0; padding:10px 12px; border:1px solid var(--lamp); border-radius:4px; font-size:15px; }
 #msg a { color:var(--lamp); }
+.pick { display:block; font-size:14px; color:var(--dim); }
+.pick select { display:block; width:100%; min-height:52px; margin:4px 0 16px; padding:8px 40px 8px 12px; font:inherit; font-size:18px; font-weight:700; color:var(--chalk); border:2px solid var(--line); border-radius:4px; appearance:none;
+  background:var(--slot) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='9'><path d='M1 1l6 6 6-6' fill='none' stroke='%23ffd76a' stroke-width='2'/></svg>") no-repeat right 14px center; }
+.pick option, .pick optgroup { background:#0a2c21; color:#f3f7f2; }
 .tabs { display:flex; margin:16px 0 4px; border:1px solid var(--line); border-radius:4px; }
 .tabs button { flex:1; min-height:44px; border:0; background:none; color:var(--dim); font:inherit; cursor:pointer; }
 .tabs button[aria-pressed=true] { background:var(--chalk); color:var(--board); font-weight:700; }
@@ -35,10 +39,13 @@ tbody th { text-align:left; font-size:15px; font-weight:400; padding-left:3px; w
 td { height:40px; padding:0; text-align:center; background:var(--slot); border-radius:2px; font-size:12px; color:#7fa392; }
 td.open { background:#fff; color:var(--board); font:700 25px/1 var(--num); }
 td.none { background:none; }
+.one th b { font:700 20px/1 var(--num); margin-right:5px; }
+.one tr.土 th { color:var(--sat); } .one tr.日 th, .one tr.祝 th { color:var(--sun); }
 .empty, .note { color:var(--dim); font-size:14px; margin:18px 3px 0; }
 .bar { position:fixed; inset:auto 0 0; background:var(--board); border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
 .bar div { max-width:536px; margin:0 auto; display:flex; gap:10px; }
 .btn { flex:1; min-height:52px; display:grid; place-items:center; padding:8px; border:2px solid var(--lamp); border-radius:4px; background:var(--lamp); color:#23301f; font:inherit; font-weight:700; text-align:center; text-decoration:none; cursor:pointer; }
+.btn small { display:block; font-size:12px; font-weight:400; }
 .btn.alt { background:none; color:var(--chalk); border-color:var(--line); }
 .btn:disabled { background:none; color:var(--lamp); cursor:default; }
 #setup ol { padding-left:1.4em; } #setup li { margin:0 0 14px; }
@@ -62,25 +69,30 @@ td.none { background:none; }
     </ol>
   </div>
   <div id="view" hidden>
+    <label class="pick">グラウンドを選ぶ<select id="target"></select></label>
     <h1 id="head">読み込んでいます</h1>
     <p id="when"></p>
     <div class="tabs" role="group" aria-label="表示する日">
       <button type="button" data-mode="off">土日祝</button><button type="button" data-mode="all">平日も</button>
     </div>
     <div id="list"></div>
-    <p class="note">白い札の数字は空いている面数、見出しは開始時刻です。空きのない日と公園は省いています。予約の前に公式サイトで確かめてください。</p>
+    <p class="note"><span id="hint"></span>予約の前に公式サイトで確かめてください。</p>
     <button id="off" type="button">このスマホから鍵を消す</button>
   </div>
   <p id="msg" role="status" hidden></p>
 </main>
 <div class="bar" id="bar" hidden><div>
-  <button class="btn" id="run" type="button">今すぐ確認</button>
+  <button class="btn" id="run" type="button"></button>
   <a class="btn alt" href="https://kouen.sports.metro.tokyo.lg.jp/web/index.jsp" target="_blank" rel="noopener">公式サイトで予約</a>
 </div></div>
 
 <script>
 const OWNER = "kyou-tan", REPO = "sarue-ground-checker", FLOW = "check.yml";
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+// 予約サイトで「野球」を選べる公園(2026年12月時点)。結果に新しい一覧があれば、そちらを使う
+const PARKS = ["芝公園","砧公園","猿江恩賜公園","上野恩賜公園","浮間公園","城北中央公園","赤塚公園","東綾瀬公園","舎人公園","篠崎公園Ａ","篠崎公園Ｂ（鹿骨）","高井戸公園","善福寺川緑地","光が丘公園","石神井公園Ａ","石神井公園Ｂ","大泉中央公園","井の頭恩賜公園","小金井公園","武蔵野公園","東大和南公園","陵南公園","大井ふ頭海浜公園Ａ","大井ふ頭海浜公園Ｂ"];
+const USUAL = ["猿江恩賜公園","芝公園","上野恩賜公園","篠崎公園Ａ","東綾瀬公園"];
+const MARK = { "予約あり": "", "休館日": "休", "保守日": "整備", "雨天": "雨", "受付期間外": "外" };
 const $ = id => document.getElementById(id);
 const store = {
   get: k => { try { return localStorage.getItem("ground." + k); } catch { return null; } },
@@ -95,7 +107,7 @@ const today = () => new Date(Date.now() + JST).toISOString().slice(0, 10);
 const begins = (iso, k) => Date.parse(iso + "T00:00:00+09:00") + (readable(k) ? mins(k) * 6e4 : DAY);
 const clock = t => { const s = new Date(Date.parse(t) + JST).toISOString(); return `${+s.slice(5, 7)}/${+s.slice(8, 10)} ${s.slice(11, 16)}`; };
 
-let data = null, mode = store.get("mode") === "all" ? "all" : "off", timer = null;
+let data = null, mode = store.get("mode") === "all" ? "all" : "off", target = store.get("target") || "@usual", timer = null;
 
 class ApiError extends Error { constructor(status) { super("HTTP " + status); this.status = status; } }
 async function api(path, options = {}) {
@@ -112,56 +124,112 @@ function explain(e) {
   if (e.status === 401) return "鍵の期限が切れたか、間違っています。下の「鍵を消す」から登録し直してください。";
   if (e.status === 403) return "鍵の権限が足りないか、短い時間に使いすぎです。少し待っても直らなければ、鍵を作り直してください。";
   if (e.status === 404) return `鍵で ${REPO} が見えません。鍵を作るときに、このリポジトリを選んだか確かめてください。`;
+  if (e.status === 422) return "自動チェックの設定(check.yml)が古いままです。新しいものに入れ替えてください。";
   return navigator.onLine === false ? "通信がつながっていません。前回の結果を表示しています。" : "GitHubにつながりませんでした。少し待ってから、もう一度開いてください。";
 }
 
+const everyPark = () => [...new Set([...(data?.all ?? PARKS), ...Object.keys(data?.parks ?? {})])];
+const usual = () => data?.notify ?? USUAL;
+const chosen = () => target === "@all" ? everyPark() : target === "@usual" ? usual() : [target];
+const isOpen = (iso, k, v) => v > 0 && begins(iso, k) > Date.now();
+const openKeys = d => Object.entries(d.slots).filter(([k, v]) => isOpen(d.date, k, v)).map(x => x[0]);
+const daysOf = name => (data?.parks[name]?.days ?? []).filter(d => d.date >= today());
+const offCount = name => daysOf(name).filter(d => d.kind !== "平").reduce((n, d) => n + openKeys(d).length, 0);
+const sortKeys = keys => [...new Set(keys)].sort((a, b) => readable(a) && readable(b) ? mins(a) - mins(b) : readable(b) - readable(a));
+
+function drawChoices() {
+  const box = $("target"), all = everyPark();
+  if (!target.startsWith("@") && !all.includes(target)) target = "@usual";
+  const opt = (value, text) => { const o = el("option", text); o.value = value; return o; };
+  const group = (label, options) => { const g = el("optgroup"); g.label = label; g.append(...options); return g; };
+  box.replaceChildren(
+    group("まとめて見る", [opt("@usual", `いつもの${usual().length}か所`), opt("@all", `全グラウンド(${all.length}か所)`)]),
+    group("1か所だけ見る(土日祝の空き)", all.map(n => {
+      const p = data?.parks[n], c = offCount(n);
+      return opt(n, `${short(n)}　${!p ? "未確認" : !p.days.length ? "休場?" : c ? c + "枠" : "空きなし"}`);
+    })));
+  box.value = target;
+}
+
+function headRow(keys, label) {
+  const tr = el("tr"); tr.append(el("td", label, "none"));
+  keys.forEach(k => tr.append(el("th", !readable(k) ? "?" : k.includes(":") ? k : k + "時")));
+  return tr;
+}
+function cells(tr, iso, slots, keys, full) {
+  for (const k of keys) {
+    const has = k in slots, open = has && isOpen(iso, k, slots[k]);
+    const why = has && typeof slots[k] === "string" ? MARK[slots[k]] ?? slots[k] : "";
+    const td = el("td", open ? slots[k] : full ? why : "", open ? "open" : has ? "" : "none");
+    td.setAttribute("aria-label", open ? `${k}時 空き${slots[k]}面` : has ? `${k}時 ${typeof slots[k] === "string" ? slots[k] : "空きなし"}` : "枠なし");
+    tr.append(td);
+  }
+}
+function board(keys, label, rows, cls) {
+  const t = el("table", null, cls), cg = el("colgroup"), th = el("thead"), tb = el("tbody");
+  cg.append(el("col", null, "p")); th.append(headRow(keys, label)); tb.append(...rows); t.append(cg, th, tb);
+  return t;
+}
+
+// 複数の公園: 日ごとに、空きのある公園だけを並べる
+function drawByDay(list, names) {
+  const days = new Map();
+  for (const name of names) for (const d of daysOf(name)) {
+    if ((mode === "off" && d.kind === "平") || !openKeys(d).length) continue;
+    if (!days.has(d.date)) days.set(d.date, { kind: d.kind, parks: [] });
+    days.get(d.date).parks.push({ name, slots: d.slots });
+  }
+  for (const [iso, day] of [...days].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
+    const [, m, d] = iso.split("-").map(Number), week = weekOf(iso), left = Math.round((Date.parse(iso) - Date.parse(today())) / DAY);
+    const box = el("section", null, day.kind), h = el("h2"), keys = sortKeys(day.parks.flatMap(p => Object.keys(p.slots)));
+    h.append(el("b", `${m}/${d}`), el("span", week + (day.kind === "祝" ? "・祝" : "")), el("small", left === 0 ? "今日" : left === 1 ? "明日" : `${left}日後`));
+    box.append(h, board(keys, "", day.parks.map(p => {
+      const tr = el("tr"), name = el("th", short(p.name)); name.scope = "row"; tr.append(name);
+      cells(tr, iso, p.slots, keys); return tr;
+    })));
+    list.append(box);
+  }
+}
+// 1つの公園: 月ごとに、埋まっている日も含めて全部並べる
+function drawOne(list, name) {
+  const days = daysOf(name).filter(d => mode === "all" || d.kind !== "平");
+  for (const month of [...new Set(days.map(d => d.date.slice(0, 7)))]) {
+    const rows = days.filter(d => d.date.startsWith(month)), keys = sortKeys(rows.flatMap(d => Object.keys(d.slots)));
+    const box = el("section"), h = el("h2");
+    h.append(el("b", `${+month.slice(5)}月`)); box.append(h);
+    if (keys.length) box.append(board(keys, "", rows.map(d => {
+      const tr = el("tr", null, d.kind), th = el("th"); th.scope = "row";
+      th.append(el("b", +d.date.slice(8)), weekOf(d.date) + (d.kind === "祝" ? "祝" : "")); tr.append(th);
+      cells(tr, d.date, d.slots, keys, true); return tr;
+    }), "one"));
+    else box.append(el("p", "利用できる枠がありません。", "empty"));
+    list.append(box);
+  }
+}
+const weekOf = iso => "日月火水木金土"[new Date(iso + "T00:00:00Z").getUTCDay()];
+
 function draw() {
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  drawChoices(); runLabel();
+  const names = chosen(), one = !target.startsWith("@"), list = $("list");
   if (!data) return;
-  const now = Date.now(), days = new Map();
-  for (const [name, park] of Object.entries(data.parks))
-    for (const d of park.days) {
-      if (d.date < today()) continue;
-      const open = Object.entries(d.slots).filter(([k, v]) => v > 0 && begins(d.date, k) > now);
-      if (open.length) {
-        if (!days.has(d.date)) days.set(d.date, { kind: d.kind, parks: [] });
-        days.get(d.date).parks.push({ name, slots: d.slots, open: new Set(open.map(x => x[0])) });
-      }
-    }
-  const all = [...days].sort((a, b) => a[0] < b[0] ? -1 : 1), off = all.filter(x => x[1].kind !== "平");
-  const count = off.reduce((n, x) => n + x[1].parks.reduce((m, p) => m + p.open.size, 0), 0);
-  $("head").textContent = count ? `土日祝の空きは${count}枠` : "土日祝の空きはありません";
+  const done = names.filter(n => data.parks[n]), todo = names.filter(n => !data.parks[n]), gone = done.filter(n => !data.parks[n].days.length);
+  const count = names.reduce((n, x) => n + offCount(x), 0);
+  $("head").textContent = !done.length ? "まだ確認していません" : count ? `土日祝の空きは${count}枠` : "土日祝の空きはありません";
 
-  const times = Object.values(data.parks).map(p => p.checkedAt).sort(), last = times.at(-1);
-  const hours = Math.floor((now - Date.parse(last)) / 36e5);
-  const old = Object.entries(data.parks).filter(([, p]) => p.checkedAt !== last).map(([n]) => short(n));
-  const gone = Object.entries(data.parks).filter(([, p]) => !p.days.length).map(([n]) => short(n));
-  $("when").textContent = `${clock(last)}に確認${hours >= 1 ? `(${hours}時間前)` : ""}` +
-    (old.length ? `。${old.join("・")}は前回の結果です` : "") + (gone.length ? `。${gone.join("・")}は公園一覧に出ていません` : "");
-
-  const list = $("list"); list.replaceChildren();
-  for (const [iso, day] of mode === "all" ? all : off) {
-    const [, m, d] = iso.split("-").map(Number), week = "日月火水木金土"[new Date(iso + "T00:00:00Z").getUTCDay()];
-    const left = Math.round((Date.parse(iso) - Date.parse(today())) / DAY);
-    const box = el("section", null, day.kind), h = el("h2");
-    h.append(el("b", `${m}/${d}`), el("span", week + (day.kind === "祝" ? "・祝" : "")), el("small", left === 0 ? "今日" : left === 1 ? "明日" : `${left}日後`));
-    const keys = [...new Set(day.parks.flatMap(p => Object.keys(p.slots)))].sort((a, b) => readable(a) && readable(b) ? mins(a) - mins(b) : readable(b) - readable(a));
-    const t = el("table"), cg = el("colgroup"), hr = el("tr"), th = el("thead"), tb = el("tbody");
-    cg.append(el("col", null, "p")); hr.append(el("td", "", "none"));
-    keys.forEach(k => hr.append(el("th", !readable(k) ? "?" : k.includes(":") ? k : k + "時")));
-    th.append(hr);
-    for (const p of day.parks) {
-      const tr = el("tr"), name = el("th", short(p.name)); name.scope = "row"; tr.append(name);
-      for (const k of keys) {
-        const open = p.open.has(k), td = el("td", open ? p.slots[k] : "", open ? "open" : k in p.slots ? "" : "none");
-        td.setAttribute("aria-label", open ? `${k}時 空き${p.slots[k]}面` : k in p.slots ? `${k}時 空きなし` : "枠なし");
-        tr.append(td);
-      }
-      tb.append(tr);
-    }
-    t.append(cg, th, tb); box.append(h, t); list.append(box);
+  const times = done.map(n => data.parks[n].checkedAt).sort(), first = times[0], last = times.at(-1), note = [];
+  if (last) {
+    const hours = Math.floor((Date.now() - Date.parse(first)) / 36e5);
+    note.push(Date.parse(last) - Date.parse(first) > 36e5 ? `${clock(first)}〜${clock(last)}に確認` : `${clock(last)}に確認${hours >= 1 ? `(${hours}時間前)` : ""}`);
   }
-  if (!list.children.length) list.append(el("p", "表示できる空きがありません。新しい空きが出たら、メールで届きます。", "empty"));
+  if (!one && todo.length) note.push(`未確認が${todo.length}か所あります`);
+  if (gone.length) note.push(`${gone.map(short).join("・")}は公園一覧に出ていません(休場の可能性)`);
+  $("when").textContent = note.join("。");
+  $("hint").textContent = "白い札の数字は空いている面数、見出しは開始時刻です。" + (one ? "" : "空きのない日と公園は省いています。");
+
+  list.replaceChildren();
+  one ? drawOne(list, target) : drawByDay(list, names);
+  if (!list.children.length) list.append(el("p", !done.length ? "下の「今すぐ確認」を押すと調べます。" : one ? "表示できる日がありません。" : "表示できる空きがありません。", "empty"));
 }
 
 async function load() {
@@ -171,35 +239,46 @@ async function load() {
   draw();
 }
 
-// 「今すぐ確認」: GitHub側の処理を起動し、終わるまで様子を見る
+// 1か所あたりの目安: 来月分も読む22日以降は長い
+const minutes = () => Math.ceil((40 + chosen().length * (+today().slice(8) >= 22 ? 40 : 20)) / 60);
+function runLabel() {
+  if ($("run").disabled) return;
+  const label = target === "@all" ? "全部を確認" : target === "@usual" ? `${usual().length}か所を確認` : "今すぐ確認";
+  $("run").replaceChildren(el("span", label), el("small", `約${minutes()}分`));
+  $("run").firstChild.append($("run").lastChild);
+}
+// 「今すぐ確認」: 選んでいる公園だけをGitHub側で調べ、終わるまで様子を見る
 async function start() {
   busy("起動しています"); say("");
   try {
     const runs = await (await api(`/actions/workflows/${FLOW}/runs?per_page=1`)).json();
-    await api(`/actions/workflows/${FLOW}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
-    store.set("job", JSON.stringify({ after: runs.workflow_runs[0]?.id ?? 0, at: Date.now() }));
+    await api(`/actions/workflows/${FLOW}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main", inputs: { parks: target === "@all" ? "" : chosen().join(",") } }) });
+    store.set("job", JSON.stringify({ after: runs.workflow_runs[0]?.id ?? 0, at: Date.now(), limit: minutes() * 180 + 1500 }));
     watch();
   } catch (e) { busy(""); say(explain(e)); }
 }
-function busy(text) { $("run").disabled = !!text; $("run").textContent = text || "今すぐ確認"; }
+function busy(text) { $("run").disabled = !!text; if (text) $("run").textContent = text; else runLabel(); }
 function watch() {
   clearTimeout(timer);
   const job = JSON.parse(store.get("job") || "null");
   if (!job) return busy("");
   const sec = Math.round((Date.now() - job.at) / 1000);
   const finish = (text, link) => { store.set("job", null); busy(""); say(text, link); };
-  if (sec > 900) return finish("15分たっても終わりませんでした。少し待ってから、もう一度押してください。");
-  busy(`確認中 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`);
+  if (sec > (job.limit ?? 900)) return finish("時間がかかりすぎているため、待つのをやめました。少し待ってから開き直してください。");
+  busy(`${job.wait ? "順番待ち" : "確認中"} ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`);
   timer = setTimeout(async () => {
     if (sec % 10 < 1 || sec < 2) {
       try {
         const { workflow_runs } = await (await api(`/actions/workflows/${FLOW}/runs?event=workflow_dispatch&per_page=5`)).json();
         const run = workflow_runs.filter(r => r.id > job.after).at(-1);
         if (run?.status === "completed") {
+          if (run.conclusion === "cancelled") return finish("別の確認と重なって取り消されました。もう一度押してください。");
           if (run.conclusion !== "success") return finish("確認に失敗しました。前回の結果を表示しています。", run.html_url);
           await load();
           return finish("");
         }
+        const wait = !!run && run.status !== "in_progress";
+        if (wait !== !!job.wait) store.set("job", JSON.stringify({ ...job, wait }));
       } catch (e) { if ([401, 403, 404].includes(e.status)) return finish(explain(e)); }
     }
     watch();
@@ -233,6 +312,7 @@ $("off").addEventListener("click", () => {
 });
 $("run").addEventListener("click", start);
 document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { mode = b.dataset.mode; store.set("mode", mode); draw(); }));
+$("target").addEventListener("change", () => { target = $("target").value; store.set("target", target); draw(); scrollTo(0, 0); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) open(); });
 open();
 </script>
