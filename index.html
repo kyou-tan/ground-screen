@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f3b2c">
+<title>グラウンド空き</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%230f3b2c'/><rect x='14' y='10' width='36' height='44' rx='4' fill='%23fff'/><text x='32' y='44' font-size='32' font-weight='700' text-anchor='middle' font-family='sans-serif' fill='%230f3b2c'>空</text></svg>">
+<style>
+/* 球場の得点板が下敷き。公園=チーム、開始時刻=イニング、白い札=空いている面数 */
+:root { --board:#0f3b2c; --slot:#0a2c21; --line:#2c5c49; --chalk:#f3f7f2; --dim:#a9c4b6; --sat:#9fd0ff; --sun:#ffb3a6; --lamp:#ffd76a;
+  --num:"Roboto Condensed",sans-serif-condensed,"Arial Narrow",sans-serif; }
+* { box-sizing:border-box; min-width:0; }
+body { margin:0; background:var(--board); color:var(--chalk); font:16px/1.6 "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",system-ui,sans-serif; }
+[hidden] { display:none !important; }
+main { max-width:560px; margin:0 auto; padding:18px 12px 120px; }
+h1 { margin:0; font-size:23px; line-height:1.35; }
+#when { margin:4px 0 0; font-size:14px; color:var(--dim); }
+#msg { margin:12px 0 0; padding:10px 12px; border:1px solid var(--lamp); border-radius:4px; font-size:15px; }
+#msg a { color:var(--lamp); }
+.tabs { display:flex; margin:16px 0 4px; border:1px solid var(--line); border-radius:4px; }
+.tabs button { flex:1; min-height:44px; border:0; background:none; color:var(--dim); font:inherit; cursor:pointer; }
+.tabs button[aria-pressed=true] { background:var(--chalk); color:var(--board); font-weight:700; }
+:focus-visible { outline:3px solid var(--lamp); outline-offset:2px; }
+section { margin-top:20px; }
+h2 { margin:0 0 4px 3px; font-size:17px; display:flex; align-items:baseline; gap:8px; }
+h2 b { font:700 27px/1 var(--num); }
+h2 small { font-size:13px; font-weight:400; color:var(--dim); }
+.土 h2 { color:var(--sat); } .日 h2, .祝 h2 { color:var(--sun); }
+table { width:100%; border-spacing:3px; table-layout:fixed; }
+col.p { width:25%; }
+thead th { font:700 14px/1.2 var(--num); color:var(--dim); padding:0 0 2px; }
+tbody th { text-align:left; font-size:15px; font-weight:400; padding-left:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+td { height:40px; padding:0; text-align:center; background:var(--slot); border-radius:2px; font-size:12px; color:#7fa392; }
+td.open { background:#fff; color:var(--board); font:700 25px/1 var(--num); }
+td.none { background:none; }
+.empty, .note { color:var(--dim); font-size:14px; margin:18px 3px 0; }
+.bar { position:fixed; inset:auto 0 0; background:var(--board); border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
+.bar div { max-width:536px; margin:0 auto; display:flex; gap:10px; }
+.btn { flex:1; min-height:52px; display:grid; place-items:center; padding:8px; border:2px solid var(--lamp); border-radius:4px; background:var(--lamp); color:#23301f; font:inherit; font-weight:700; text-align:center; text-decoration:none; cursor:pointer; }
+.btn.alt { background:none; color:var(--chalk); border-color:var(--line); }
+.btn:disabled { background:none; color:var(--lamp); cursor:default; }
+#setup ol { padding-left:1.4em; } #setup li { margin:0 0 14px; }
+#setup input { width:100%; min-height:50px; padding:10px 12px; font-size:16px; border:2px solid var(--line); border-radius:4px; background:var(--slot); color:var(--chalk); }
+#setup .btn { margin:10px 0; width:100%; }
+#off { margin-top:28px; background:none; border:0; padding:10px 3px; color:var(--dim); font:inherit; font-size:14px; text-decoration:underline; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <div id="setup" hidden>
+    <h1>最初に1回だけ、鍵を登録します</h1>
+    <p>鍵は、空き状況のリポジトリを「読む」「動かす」ためだけのものです。このスマホの中にだけ保存します。</p>
+    <ol>
+      <li>下のボタンで鍵を作る画面を開く<a class="btn" id="make" target="_blank" rel="noopener">鍵を作る</a></li>
+      <li>「Repository access」で「Only select repositories」を選び、<b id="rname"></b> だけを選ぶ</li>
+      <li>一番下の「Generate token」を押し、出てきた文字をコピーする</li>
+      <li>ここに貼り付ける
+        <form id="form"><input id="key" type="password" autocomplete="off" aria-label="鍵" placeholder="github_pat_ で始まる文字">
+        <button class="btn">登録して開く</button></form></li>
+    </ol>
+  </div>
+  <div id="view" hidden>
+    <h1 id="head">読み込んでいます</h1>
+    <p id="when"></p>
+    <div class="tabs" role="group" aria-label="表示する日">
+      <button type="button" data-mode="off">土日祝</button><button type="button" data-mode="all">平日も</button>
+    </div>
+    <div id="list"></div>
+    <p class="note">白い札の数字は空いている面数、見出しは開始時刻です。空きのない日と公園は省いています。予約の前に公式サイトで確かめてください。</p>
+    <button id="off" type="button">このスマホから鍵を消す</button>
+  </div>
+  <p id="msg" role="status" hidden></p>
+</main>
+<div class="bar" id="bar" hidden><div>
+  <button class="btn" id="run" type="button">今すぐ確認</button>
+  <a class="btn alt" href="https://kouen.sports.metro.tokyo.lg.jp/web/index.jsp" target="_blank" rel="noopener">公式サイトで予約</a>
+</div></div>
+
+<script>
+const OWNER = "kyou-tan", REPO = "sarue-ground-checker", FLOW = "check.yml";
+const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+const $ = id => document.getElementById(id);
+const store = {
+  get: k => { try { return localStorage.getItem("ground." + k); } catch { return null; } },
+  set: (k, v) => { try { v == null ? localStorage.removeItem("ground." + k) : localStorage.setItem("ground." + k, v); } catch {} },
+};
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const short = n => n.normalize("NFKC").replace("恩賜公園", "").replace("公園", "");
+const mins = k => { const [h, m] = k.split(":").map(Number); return h * 60 + (m || 0); };
+const readable = k => !k.startsWith("?");
+const DAY = 864e5, JST = 9 * 36e5;
+const today = () => new Date(Date.now() + JST).toISOString().slice(0, 10);
+const begins = (iso, k) => Date.parse(iso + "T00:00:00+09:00") + (readable(k) ? mins(k) * 6e4 : DAY);
+const clock = t => { const s = new Date(Date.parse(t) + JST).toISOString(); return `${+s.slice(5, 7)}/${+s.slice(8, 10)} ${s.slice(11, 16)}`; };
+
+let data = null, mode = store.get("mode") === "all" ? "all" : "off", timer = null;
+
+class ApiError extends Error { constructor(status) { super("HTTP " + status); this.status = status; } }
+async function api(path, options = {}) {
+  const r = await fetch(API + path, { cache: "no-store", ...options,
+    headers: { Authorization: "Bearer " + store.get("key"), Accept: "application/vnd.github+json", ...options.headers } });
+  if (!r.ok) throw new ApiError(r.status);
+  return r;
+}
+function say(text, link) {
+  $("msg").hidden = !text; $("msg").textContent = text || "";
+  if (link) { const a = el("a", "詳しく見る"); a.href = link; a.target = "_blank"; a.rel = "noopener"; $("msg").append(" ", a); }
+}
+function explain(e) {
+  if (e.status === 401) return "鍵の期限が切れたか、間違っています。下の「鍵を消す」から登録し直してください。";
+  if (e.status === 403) return "鍵の権限が足りないか、短い時間に使いすぎです。少し待っても直らなければ、鍵を作り直してください。";
+  if (e.status === 404) return `鍵で ${REPO} が見えません。鍵を作るときに、このリポジトリを選んだか確かめてください。`;
+  return navigator.onLine === false ? "通信がつながっていません。前回の結果を表示しています。" : "GitHubにつながりませんでした。少し待ってから、もう一度開いてください。";
+}
+
+function draw() {
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  if (!data) return;
+  const now = Date.now(), days = new Map();
+  for (const [name, park] of Object.entries(data.parks))
+    for (const d of park.days) {
+      if (d.date < today()) continue;
+      const open = Object.entries(d.slots).filter(([k, v]) => v > 0 && begins(d.date, k) > now);
+      if (open.length) {
+        if (!days.has(d.date)) days.set(d.date, { kind: d.kind, parks: [] });
+        days.get(d.date).parks.push({ name, slots: d.slots, open: new Set(open.map(x => x[0])) });
+      }
+    }
+  const all = [...days].sort((a, b) => a[0] < b[0] ? -1 : 1), off = all.filter(x => x[1].kind !== "平");
+  const count = off.reduce((n, x) => n + x[1].parks.reduce((m, p) => m + p.open.size, 0), 0);
+  $("head").textContent = count ? `土日祝の空きは${count}枠` : "土日祝の空きはありません";
+
+  const times = Object.values(data.parks).map(p => p.checkedAt).sort(), last = times.at(-1);
+  const hours = Math.floor((now - Date.parse(last)) / 36e5);
+  const old = Object.entries(data.parks).filter(([, p]) => p.checkedAt !== last).map(([n]) => short(n));
+  const gone = Object.entries(data.parks).filter(([, p]) => !p.days.length).map(([n]) => short(n));
+  $("when").textContent = `${clock(last)}に確認${hours >= 1 ? `(${hours}時間前)` : ""}` +
+    (old.length ? `。${old.join("・")}は前回の結果です` : "") + (gone.length ? `。${gone.join("・")}は公園一覧に出ていません` : "");
+
+  const list = $("list"); list.replaceChildren();
+  for (const [iso, day] of mode === "all" ? all : off) {
+    const [, m, d] = iso.split("-").map(Number), week = "日月火水木金土"[new Date(iso + "T00:00:00Z").getUTCDay()];
+    const left = Math.round((Date.parse(iso) - Date.parse(today())) / DAY);
+    const box = el("section", null, day.kind), h = el("h2");
+    h.append(el("b", `${m}/${d}`), el("span", week + (day.kind === "祝" ? "・祝" : "")), el("small", left === 0 ? "今日" : left === 1 ? "明日" : `${left}日後`));
+    const keys = [...new Set(day.parks.flatMap(p => Object.keys(p.slots)))].sort((a, b) => readable(a) && readable(b) ? mins(a) - mins(b) : readable(b) - readable(a));
+    const t = el("table"), cg = el("colgroup"), hr = el("tr"), th = el("thead"), tb = el("tbody");
+    cg.append(el("col", null, "p")); hr.append(el("td", "", "none"));
+    keys.forEach(k => hr.append(el("th", !readable(k) ? "?" : k.includes(":") ? k : k + "時")));
+    th.append(hr);
+    for (const p of day.parks) {
+      const tr = el("tr"), name = el("th", short(p.name)); name.scope = "row"; tr.append(name);
+      for (const k of keys) {
+        const open = p.open.has(k), td = el("td", open ? p.slots[k] : "", open ? "open" : k in p.slots ? "" : "none");
+        td.setAttribute("aria-label", open ? `${k}時 空き${p.slots[k]}面` : k in p.slots ? `${k}時 空きなし` : "枠なし");
+        tr.append(td);
+      }
+      tb.append(tr);
+    }
+    t.append(cg, th, tb); box.append(h, t); list.append(box);
+  }
+  if (!list.children.length) list.append(el("p", "表示できる空きがありません。新しい空きが出たら、メールで届きます。", "empty"));
+}
+
+async function load() {
+  const r = await api("/contents/data.json", { headers: { Accept: "application/vnd.github.raw+json" } });
+  data = JSON.parse(await r.text());
+  store.set("data", JSON.stringify(data));
+  draw();
+}
+
+// 「今すぐ確認」: GitHub側の処理を起動し、終わるまで様子を見る
+async function start() {
+  busy("起動しています"); say("");
+  try {
+    const runs = await (await api(`/actions/workflows/${FLOW}/runs?per_page=1`)).json();
+    await api(`/actions/workflows/${FLOW}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
+    store.set("job", JSON.stringify({ after: runs.workflow_runs[0]?.id ?? 0, at: Date.now() }));
+    watch();
+  } catch (e) { busy(""); say(explain(e)); }
+}
+function busy(text) { $("run").disabled = !!text; $("run").textContent = text || "今すぐ確認"; }
+function watch() {
+  clearTimeout(timer);
+  const job = JSON.parse(store.get("job") || "null");
+  if (!job) return busy("");
+  const sec = Math.round((Date.now() - job.at) / 1000);
+  const finish = (text, link) => { store.set("job", null); busy(""); say(text, link); };
+  if (sec > 900) return finish("15分たっても終わりませんでした。少し待ってから、もう一度押してください。");
+  busy(`確認中 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`);
+  timer = setTimeout(async () => {
+    if (sec % 10 < 1 || sec < 2) {
+      try {
+        const { workflow_runs } = await (await api(`/actions/workflows/${FLOW}/runs?event=workflow_dispatch&per_page=5`)).json();
+        const run = workflow_runs.filter(r => r.id > job.after).at(-1);
+        if (run?.status === "completed") {
+          if (run.conclusion !== "success") return finish("確認に失敗しました。前回の結果を表示しています。", run.html_url);
+          await load();
+          return finish("");
+        }
+      } catch (e) { if ([401, 403, 404].includes(e.status)) return finish(explain(e)); }
+    }
+    watch();
+  }, 1000);
+}
+
+async function open() {
+  const key = store.get("key");
+  $("setup").hidden = !!key; $("view").hidden = $("bar").hidden = !key;
+  if (!key) return;
+  try { data ??= JSON.parse(store.get("data")); } catch {}
+  draw(); watch();
+  try { await load(); if (!$("run").disabled) say(""); }
+  catch (e) { say(explain(e)); if (!data) $("head").textContent = "まだ表示できません"; }
+}
+
+$("rname").textContent = REPO;
+$("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({ name: "ground-screen", description: "グラウンド空き画面用", target_name: OWNER, expires_in: 366, contents: "read", actions: "write" });
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const key = $("key").value.trim();
+  if (!key) return say("鍵を貼り付けてください。");
+  store.set("key", key);
+  if (store.get("key") !== key) return say("このブラウザでは鍵を保存できません。シークレットモードなら、通常のタブで開き直してください。");
+  try { await load(); $("key").value = ""; say(""); open(); }
+  catch (err) { store.set("key", null); say(err.status === 401 ? "鍵が正しくありません。もう一度コピーして貼り付けてください。" : explain(err)); }
+});
+$("off").addEventListener("click", () => {
+  if ($("off").dataset.sure) { ["key", "data", "job"].forEach(k => store.set(k, null)); location.reload(); }
+  else { $("off").dataset.sure = 1; $("off").textContent = "もう一度押すと消えます"; setTimeout(() => { delete $("off").dataset.sure; $("off").textContent = "このスマホから鍵を消す"; }, 4000); }
+});
+$("run").addEventListener("click", start);
+document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { mode = b.dataset.mode; store.set("mode", mode); draw(); }));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) open(); });
+open();
+</script>
+</body>
+</html>
